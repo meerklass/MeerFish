@@ -20,7 +20,7 @@ def Freq2Red(v):
 
 def get_param_vals(ids,z,cosmopars):
     ''' return model values for parameter strings '''
-    amp1,amp2,b1,b2,bphi1,bphi2,f,a_perp,a_para,A_BAO,f_NL,beta1,beta2 = cosmopars
+    amp1,amp2,b1,b2,bphi1,bphi2,f,a_perp,a_para,A_BAO,f_NL,beta1,beta2,sigma_v1,sigma_v2 = cosmopars
     vals=[]
     Npar = len(ids)
     for i in range(Npar):
@@ -37,6 +37,8 @@ def get_param_vals(ids,z,cosmopars):
         if ids[i]==r'$f_{\rm NL}$': vals.append( f_NL )
         if ids[i]==r'$\beta_1$': vals.append( beta1 )
         if ids[i]==r'$\beta_2$': vals.append( beta2 )
+        if ids[i]==r'$\sigma_{{\rm v},1}$': vals.append( sigma_v1 )
+        if ids[i]==r'$\sigma_{{\rm v},2}$': vals.append( sigma_v2 )
         if ids[i]==r'$\delta_{\rm b}$': vals.append( 0 )
         if ids[i]==r'$\delta_{\rm sys}$': vals.append( 0 )
         if ids[i]==r'$\delta_{\rm z}$': vals.append( 0 )
@@ -162,34 +164,35 @@ def apply_kcuts(k,mu,kcuts=None):
 def P(k,mu,Pmod,cosmopars,surveypars,nuispars,tracer,dampsignal=True):
     ''' 2D signal model for power spectrum '''
     ### dampsignal=True: will directly apply instrumental effects to signal (caution this can add non-cosmological information)
-    amp1,amp2,b1,b2,bphi1,bphi2,f,a_perp,a_para,A,f_NL,beta1,beta2 = cosmopars
+    amp1,amp2,b1,b2,bphi1,bphi2,f,a_perp,a_para,A,f_NL,beta1,beta2,sigma_v1,sigma_v2 = cosmopars
     z,V_bin1,V_bin2,V_binX,theta_FWHM1,theta_FWHM2,sigma_z1,sigma_z2,P_N1,P_N2,k_fg,dpix,dnu,kcuts = surveypars
     dbeam,dsys,dphotoz = nuispars
+    D1,D2 = B_FoG(mu,k,z,sigma_v1),B_FoG(mu,k,z,sigma_v2) # FoG damping (physical, so applied regardless of dampsignal)
     if dampsignal==False: # don't apply instrumental damping to signal power
         if beta1!=-1 or beta2!=-1: # reparameterise with beta=f/b parameters
             # can't do f_NL in this case so these params ignored
-            if tracer=='1': return amp1**2 * (1 + beta1*mu**2)**2 * Pmod(k) + dsys
-            if tracer=='2': return amp2**2 * (1 + beta2*mu**2)**2 * Pmod(k)
-            if tracer=='X': return amp1*amp2 * (1 + beta1*mu**2)*(1 + beta2*mu**2) * Pmod(k)
+            if tracer=='1': return D1**2 * amp1**2 * (1 + beta1*mu**2)**2 * Pmod(k) + dsys
+            if tracer=='2': return D2**2 * amp2**2 * (1 + beta2*mu**2)**2 * Pmod(k)
+            if tracer=='X': return D1*D2 * amp1*amp2 * (1 + beta1*mu**2)*(1 + beta2*mu**2) * Pmod(k)
         else: # standard model with b and f separated
-            if tracer=='1': return amp1**2 * (b1 + f*mu**2 + bphi1*f_NL*cosmo.M(k,z)**(-1))**2 * Pmod(k) + dsys
-            if tracer=='2': return amp2**2 * (b2 + f*mu**2 + bphi2*f_NL*cosmo.M(k,z)**(-1))**2 * Pmod(k)
-            if tracer=='X': return amp1*amp2 * (b1 + f*mu**2 + bphi1*f_NL*cosmo.M(k,z)**(-1))*(b2 + f*mu**2 + bphi2*f_NL*cosmo.M(k,z)**(-1)) * Pmod(k)
+            if tracer=='1': return D1**2 * amp1**2 * (b1 + f*mu**2 + bphi1*f_NL*cosmo.M(k,z)**(-1))**2 * Pmod(k) + dsys
+            if tracer=='2': return D2**2 * amp2**2 * (b2 + f*mu**2 + bphi2*f_NL*cosmo.M(k,z)**(-1))**2 * Pmod(k)
+            if tracer=='X': return D1*D2 * amp1*amp2 * (b1 + f*mu**2 + bphi1*f_NL*cosmo.M(k,z)**(-1))*(b2 + f*mu**2 + bphi2*f_NL*cosmo.M(k,z)**(-1)) * Pmod(k)
     if dampsignal==True: # do apply instrumental damping to signal power
         if beta1!=-1 or beta2!=-1: # reparameterise with beta=f/b parameters
             # can't do f_NL in this case so these params ignored
-            if tracer=='1': return amp1**2 * (1 + beta1*mu**2)**2 * Pmod(k) \
+            if tracer=='1': return D1**2 * amp1**2 * (1 + beta1*mu**2)**2 * Pmod(k) \
                 * B_beam(mu,k,z,theta_FWHM1+dbeam)**2 * B_zerr(mu,k,sigma_z1,z)**2 * B_fg(mu,k,k_fg) * B_grid(mu,k,z,cosmopars,dpix,dnu)**2 + dsys
-            if tracer=='2': return amp2**2 * (1 + beta2*mu**2)**2 * Pmod(k) \
+            if tracer=='2': return D2**2 * amp2**2 * (1 + beta2*mu**2)**2 * Pmod(k) \
                 * B_beam(mu,k,z,theta_FWHM2)**2 * B_zerr(mu,k,sigma_z2+dphotoz,z)**2 * B_grid(mu,k,z,cosmopars,dpix,dnu,novox=True)**2
-            if tracer=='X': return amp1*amp2 * (1 + beta1*mu**2)*(1 + beta2*mu**2) * Pmod(k) \
+            if tracer=='X': return D1*D2 * amp1*amp2 * (1 + beta1*mu**2)*(1 + beta2*mu**2) * Pmod(k) \
                 * B_beam(mu,k,z,theta_FWHM1+dbeam) * B_zerr(mu,k,sigma_z1,z) * B_beam(mu,k,z,theta_FWHM2) * B_zerr(mu,k,sigma_z2+dphotoz,z) * B_fg(mu,k,k_fg) * B_grid(mu,k,z,cosmopars,dpix,dnu) * B_grid(mu,k,z,cosmopars,dpix,dnu,novox=True)
         else: # standard model with b and f separated
-            if tracer=='1': return amp1**2 * (b1 + f*mu**2 + bphi1*f_NL*cosmo.M(k,z)**(-1))**2 * Pmod(k) \
+            if tracer=='1': return D1**2 * amp1**2 * (b1 + f*mu**2 + bphi1*f_NL*cosmo.M(k,z)**(-1))**2 * Pmod(k) \
                 * B_beam(mu,k,z,theta_FWHM1+dbeam)**2 * B_zerr(mu,k,sigma_z1,z)**2 * B_fg(mu,k,k_fg) * B_grid(mu,k,z,cosmopars,dpix,dnu)**2 + dsys
-            if tracer=='2': return amp2**2 * (b2 + f*mu**2 + bphi2*f_NL*cosmo.M(k,z)**(-1))**2 * Pmod(k) \
+            if tracer=='2': return D2**2 * amp2**2 * (b2 + f*mu**2 + bphi2*f_NL*cosmo.M(k,z)**(-1))**2 * Pmod(k) \
                 * B_beam(mu,k,z,theta_FWHM2)**2 * B_zerr(mu,k,sigma_z2+dphotoz,z)**2 * B_grid(mu,k,z,cosmopars,dpix,dnu,novox=True)**2
-            if tracer=='X': return amp1*amp2 * (b1 + f*mu**2 + bphi1*f_NL*cosmo.M(k,z)**(-1))*(b2 + f*mu**2 + bphi2*f_NL*cosmo.M(k,z)**(-1)) * Pmod(k) \
+            if tracer=='X': return D1*D2 * amp1*amp2 * (b1 + f*mu**2 + bphi1*f_NL*cosmo.M(k,z)**(-1))*(b2 + f*mu**2 + bphi2*f_NL*cosmo.M(k,z)**(-1)) * Pmod(k) \
                 * B_beam(mu,k,z,theta_FWHM1+dbeam) * B_zerr(mu,k,sigma_z1,z) * B_beam(mu,k,z,theta_FWHM2) * B_zerr(mu,k,sigma_z2+dphotoz,z) * B_fg(mu,k,k_fg) * B_grid(mu,k,z,cosmopars,dpix,dnu) * B_grid(mu,k,z,cosmopars,dpix,dnu,novox=True)
 
 def P_ell(ell,k_1d,Pmod,cosmopars,surveypars,nuispars,tracer,dampsignal=True):
@@ -198,7 +201,7 @@ def P_ell(ell,k_1d,Pmod,cosmopars,surveypars,nuispars,tracer,dampsignal=True):
     z,V_bin1,V_bin2,V_binX,theta_FWHM1,theta_FWHM2,sigma_z1,sigma_z2,P_N1,P_N2,k_fg,dpix,dnu,kcuts = surveypars
     mu_1d = np.linspace(-1,1,1000)
     k_m,mu_m = np.meshgrid(k_1d,mu_1d)
-    amp1,amp2,b1,b2,bphi1,bphi2,f,a_perp,a_para,A,f_NL,beta1,beta2 = cosmopars
+    amp1,amp2,b1,b2,bphi1,bphi2,f,a_perp,a_para,A,f_NL,beta1,beta2,sigma_v1,sigma_v2 = cosmopars
     k_t,mu_t = APpars(k_m,mu_m,a_perp,a_para)
     alpha_v = 1/a_para*1/a_perp**2 # alpha factor to correct for the modification of the volume
     integrand = P(k_t,mu_t,Pmod,cosmopars,surveypars,nuispars,tracer,dampsignal) * Leg(ell)(mu_m) * apply_kcuts(k_m,mu_m,kcuts)
@@ -269,10 +272,18 @@ def B_beam(mu,k,z,theta_FWHM):
     damp[damp<1e-30] = 1e-30 # set small value clip as was raising "RuntimeWarning: overflow encountered in add" error
     return damp
 
+def B_FoG(mu,k,z,sigma_v=0):
+    ''' Lorentzian Finger-of-God damping for a single tracer field.
+    Auto power picks up B_FoG^2 = 1/(1+k^2 mu^2 sigma_p^2), cross picks up B_FoG1*B_FoG2.
+    sigma_v: velocity dispersion [km/s], converted to comoving sigma_p [Mpc/h] '''
+    if sigma_v==0: return 1
+    sigma_p = sigma_v * (1+z) / cosmo.H(z) * cosmo.h # [km/s] -> [Mpc/h]
+    return 1/np.sqrt( 1 + (k*mu*sigma_p)**2 )
+
 def B_zerr(mu,k,sigma_z,z):
     ### from eq 12: https://arxiv.org/pdf/2305.00404.pdf
     if sigma_z==0: return 1
-    sigma_para = c_km * sigma_z / cosmo.H(z) # convert rms in redshift, to rms in comoving units
+    sigma_para = c_km * sigma_z / cosmo.H(z) * cosmo.h # convert rms in redshift, to rms in comoving units [Mpc/h]
     damp = np.exp(-k**2*mu**2*sigma_para**2/2)
     damp[damp<1e-30] = 1e-30 # set small value clip as to avoid invalid value error
     return damp
@@ -280,7 +291,7 @@ def B_zerr(mu,k,sigma_z,z):
 def B_chan(mu,k,z,delta_nu=0):
     ### from eq 41: https://arxiv.org/pdf/1902.07439
     if delta_nu==0: return 1
-    s_para = c_km/cosmo.H(z) * (1+z)**2 * delta_nu/v_21cm
+    s_para = c_km/cosmo.H(z) * (1+z)**2 * delta_nu/v_21cm * cosmo.h # [Mpc/h]
     k_para = k*mu
     k_para[k_para==0] = 1e-30
     return np.sin(k_para*s_para/2) / (k_para*s_para/2)
@@ -303,7 +314,7 @@ def B_grid(mu,k,z,cosmopars,dpix=None,dnu=None,novox=False):
     # Channelisation:
     if dnu is None: B_chan = 1
     else:
-        s_chan = c_km/cosmo.H(z) * (1+z)**2 * dnu/v_21cm
+        s_chan = c_km/cosmo.H(z) * (1+z)**2 * dnu/v_21cm * cosmo.h # [Mpc/h]
         k_para = k*mu
         q = k_para*s_chan/2
         B_chan = np.divide(np.sin(q),q,out=np.ones_like(q),where=q!=0.)

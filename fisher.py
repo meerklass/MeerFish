@@ -55,6 +55,8 @@ def dPell_dtheta_stencil(k,ell,theta_id,tracer):
     if theta_id==r'$f_{\rm NL}$': kick,kick_ind[10] = epsilon,1 # set kick=epsilon for f_NL to avoid divide by zero and zero kick
     if theta_id==r'$\beta_1$': kick,kick_ind[11] = beta1*epsilon,1
     if theta_id==r'$\beta_2$': kick,kick_ind[12] = beta2*epsilon,1
+    if theta_id==r'$\sigma_{{\rm v},1}$': kick,kick_ind[13] = (sigma_v1 if sigma_v1!=0 else 1)*epsilon,1 # absolute kick [km/s] if fiducial is zero
+    if theta_id==r'$\sigma_{{\rm v},2}$': kick,kick_ind[14] = (sigma_v2 if sigma_v2!=0 else 1)*epsilon,1 # absolute kick [km/s] if fiducial is zero
     ## nuisance parameters:
     kick_ind_nuis = np.zeros(len(nuispars)) # binary mask to select input parameter to kick
     if theta_id==r'$\delta_{\rm b}$': kick,kick_ind_nuis[0] = epsilon*1e-2,1 # set kick=epsilon to avoid divide by zero and zero kick
@@ -98,9 +100,9 @@ def Matrix_ell(theta_ids,k,Pmod_,cosmopars_,surveypars_,nuispars_,ells,tracer,da
 
     global z,Pmod,cosmopars,surveypars,nuispars,dampsignal
     Pmod=Pmod_; cosmopars=cosmopars_; surveypars=surveypars_; nuispars=nuispars_; dampsignal=dampsignal_
-    global amp1,amp2,b1,b2,bphi1,bphi2,f,a_perp,a_para,A_BAO,f_NL,beta1,beta2
+    global amp1,amp2,b1,b2,bphi1,bphi2,f,a_perp,a_para,A_BAO,f_NL,beta1,beta2,sigma_v1,sigma_v2
 
-    amp1,amp2,b1,b2,bphi1,bphi2,f,a_perp,a_para,A_BAO,f_NL,beta1,beta2 = cosmopars
+    amp1,amp2,b1,b2,bphi1,bphi2,f,a_perp,a_para,A_BAO,f_NL,beta1,beta2,sigma_v1,sigma_v2 = cosmopars
     z,V_bin1,V_bin2,V_binX,theta_FWHM1,theta_FWHM2,sigma_z1,sigma_z2,P_N1,P_N2,k_fg,dpix,dnu,kcuts = surveypars
     if tracer=='1': V_bin = V_bin1
     if tracer=='2': V_bin = V_bin2
@@ -189,10 +191,10 @@ def Matrix_2D(theta_ids,k,Pmod_,cosmopars_,surveypars_,tracer='HI',dampsignal_=T
 
     global z,Pmod,cosmopars,surveypars,nuispars,dampsignal
     Pmod=Pmod_; cosmopars=cosmopars_; surveypars=surveypars_; nuispars=nuispars_; dampsignal=dampsignal_
-    global amp1,amp2,b1,b2,bphi1,bphi2,f,a_perp,a_para,A_BAO,f_NL
+    global amp1,amp2,b1,b2,bphi1,bphi2,f,a_perp,a_para,A_BAO,f_NL,beta1,beta2,sigma_v1,sigma_v2
 
     #global V_bin
-    amp1,amp2,b1,b2,bphi1,bphi2,f,a_perp,a_para,A_BAO,f_NL,beta1,beta2 = cosmopars
+    amp1,amp2,b1,b2,bphi1,bphi2,f,a_perp,a_para,A_BAO,f_NL,beta1,beta2,sigma_v1,sigma_v2 = cosmopars
     z,V_bin1,V_bin2, V_binX, theta_FWHM1,theta_FWHM2,sigma_z1,sigma_z2,P_N1,P_N2,k_fg,dpix,dnu,kcuts = surveypars
     if tracer=='1': V_bin = V_bin1
     if tracer=='2': V_bin = V_bin2
@@ -432,8 +434,8 @@ def check_stencil_convergence(theta_id, ells, k, tracer, Pmod_, cosmopars_, surv
     """
     global z,Pmod,cosmopars,surveypars
     Pmod=Pmod_; cosmopars=cosmopars_; surveypars=surveypars_
-    global amp1,amp2,b1,b2,bphi1,bphi2,f,a_perp,a_para,A_BAO,f_NL
-    amp1,amp2,b1,b2,bphi1,bphi2,f,a_perp,a_para,A_BAO,f_NL,beta1,beta2 = cosmopars
+    global amp1,amp2,b1,b2,bphi1,bphi2,f,a_perp,a_para,A_BAO,f_NL,beta1,beta2,sigma_v1,sigma_v2
+    amp1,amp2,b1,b2,bphi1,bphi2,f,a_perp,a_para,A_BAO,f_NL,beta1,beta2,sigma_v1,sigma_v2 = cosmopars
     z,V_bin1,V_bin2,V_binX,theta_FWHM1,theta_FWHM2,sigma_z1,sigma_z2,P_N1,P_N2,k_fg,dpix,dnu,kcuts = surveypars
     if tracer=='1': V_bin = V_bin1
     if tracer=='2': V_bin = V_bin2

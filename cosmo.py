@@ -63,7 +63,8 @@ def SetCosmology(builtincosmo='Planck18',z=0,return_cosmopars=False,ZesVersion=F
         a_para = 1
         A_BAO = 1
         f_NL = 0
-        cosmopars = np.array([amp1,amp2,b1,b2,bphi1,bphi2,f_,a_perp,a_para,A_BAO,f_NL,beta1,beta2])
+        sigma_v1,sigma_v2 = 0,0 # FoG velocity dispersions [km/s] (fiducial: no FoG)
+        cosmopars = np.array([amp1,amp2,b1,b2,bphi1,bphi2,f_,a_perp,a_para,A_BAO,f_NL,beta1,beta2,sigma_v1,sigma_v2])
         return cosmopars
 
 def f(z):
@@ -103,7 +104,7 @@ def Omega_b(z=0):
 
 def D_com(z,cosmopars=None):
     if cosmopars is not None:
-        amp1,amp2,b1,b2,bphi1,bphi2,f,a_perp,a_para,A,f_NL,beta1,beta2 = cosmopars
+        amp1,amp2,b1,b2,bphi1,bphi2,f,a_perp,a_para,A,f_NL,beta1,beta2,sigma_v1,sigma_v2 = cosmopars
 
         a_para = 1
 
