@@ -1,7 +1,7 @@
 import numpy as np
 import matplotlib.pyplot as plt
 import sys
-sys.path.insert(1,'/Users/user/Documents/MeerFish')
+sys.path.insert(1,'/Users/sadmin/Documents/MeerFish')
 import cosmo
 import survey
 
@@ -19,7 +19,11 @@ epsilon = 0.5 # fraction of total observation time kept (i.e. not lost to RFI)
 f_tobsloss = 1-epsilon
 Survey2 = 'DESI-ELG'
 z,zmin1,zmin2,zmax1,zmax2,A_sky1,A_sky2,V_bin1,V_bin2,V_binX,theta_FWHM1,theta_FWHM2,t_tot,N_dish,sigma_z1,sigma_z2,P_N,nbar = survey.params(zminzmax=zminzmax,f_tobsloss=f_tobsloss,Survey2=Survey2)
-surveypars = z,V_bin1,V_bin2,V_binX,theta_FWHM1,theta_FWHM2,sigma_z1,sigma_z2,P_N,1/nbar
+k_fg = 0 # explore this later
+dpix,dnu = None,None
+cell_xy,cell_z = 2,2 # Cartesian cell size / pixel (channel) size
+kcuts = None
+surveypars = z,V_bin1,V_bin2,V_binX,theta_FWHM1,theta_FWHM2,sigma_z1,sigma_z2,P_N,1/nbar,k_fg,dpix,dnu,cell_xy,cell_z,kcuts
 
 nbar /= 20
 
@@ -27,8 +31,8 @@ dbeam,dsys,dphotoz = 0,0,0
 nuispars = dbeam,dsys,dphotoz
 
 ### Cosmological parameters:
-Tbar1,Tbar2,b1,b2,bphi1,bphi2,f,a_perp,a_para,A_BAO,f_NL = cosmo.SetCosmology(z=z,return_cosmopars=True) # set initial default cosmology
-cosmopars = np.array([Tbar1,Tbar2,b1,b2,bphi1,bphi2,f,a_perp,a_para,A_BAO,f_NL])
+cosmopars = cosmo.SetCosmology(z=z,return_cosmopars=True) # set initial default cosmology
+Tbar1,Tbar2,b1,b2,bphi1,bphi2,f,a_perp,a_para,A_BAO,f_NL,beta1,beta2,sigma_v1,sigma_v2 = cosmopars
 Pmod = cosmo.MatterPk(z)
 
 ### k-bins:
@@ -37,16 +41,13 @@ kmax = 0.3
 kbins = np.linspace(kmin,kmax,200)
 k = (kbins[1:] + kbins[:-1])/2 #centre of k bins
 
-dampsignal = True
-beamnuis = False
-
 ells = [0,2,4]
 #ells = [0,2,4,6,8]
 tracer  = '1'
 #tracer  = 'MT'
 import model
 import fisher
-theta_ids = [\
+theta_ids_master = [\
 #r'$\overline{T}_{\rm HI}$',\
 r'$b_1$',\
 #r'$b_2$',\
@@ -61,74 +62,47 @@ r'$\delta_{\rm b}$',\
 #r'$\delta_{\rm sys}$',\
 #r'$\delta_{\rm z}$',\
 ]
-theta_ids
-if beamnuis==False: theta_ids = theta_ids[:-1]
-theta = model.get_param_vals(theta_ids,z,cosmopars)
-
-### Quick check on constraints:
-'''
-theta_FWHM1 = 0.8
-surveypars = z,V_bin1,V_bin2,V_binX,theta_FWHM1,theta_FWHM2,sigma_z1,sigma_z2,P_N,1/nbar
-F = fisher.Matrix_ell(theta_ids,k,Pmod,cosmopars,surveypars,nuispars,ells=ells,tracer=tracer,dampsignal_=dampsignal)
-
-if beamnuis==True: # apply beam prior:
-    priors = [None,None,None,None,5]
-    fisher.apply_priors(F,priors,params=[b1,f,a_perp,a_para,theta_FWHM1])
-fisher.CornerPlot(F,theta,theta_ids)
-plt.show()
-exit()
-F_2 = fisher.Matrix_ell(theta_ids,k,Pmod,cosmopars,surveypars,nuispars,ells,tracer='2',dampsignal_=dampsignal)
-F_2[-1,-1] += 1.0 / beam_prior_sigma**2
-F_2[0,0] += 1.0 / bias_prior_sigma**2
-F_MT = fisher.Matrix_ell(theta_ids,k,Pmod,cosmopars,surveypars,nuispars,ells,tracer='MT',dampsignal_=dampsignal)
-F_MT[-1,-1] += 1.0 / beam_prior_sigma**2
-F_MT[0,0] += 1.0 / bias_prior_sigma**2
-fisher.CornerPlot([F,F_2,F_MT],theta,theta_ids)
-plt.show()
-exit()
-'''
 
 theta_FWHMs = np.linspace(1e-30,1,50)
-'''
-pars = np.zeros((len(ells),len(theta_FWHMs),len(theta)))
-for l in range(len(ells)):
-    if l==0: continue # no constraints possible from monopole
-    for i in range(len(theta_FWHMs)):
-        print(l,i)
-        surveypars = z,V_bin1,V_bin2,V_binX,theta_FWHMs[i],theta_FWHM2,sigma_z1,sigma_z2,P_N,1/nbar
-        F = fisher.Matrix_ell(theta_ids,k,Pmod,cosmopars,surveypars,nuispars,ells[:(l+1)],tracer=tracer,dampsignal_=dampsignal)
 
-        if beamnuis==True: # apply beam prior:
-            priors = [None,None,None,None,1]
-            fisher.apply_priors(F,priors,params=[b1,f,a_perp,a_para,theta_FWHMs[i]])
+### Compute parameter constraints as a function of beam size, for each combination of
+###   whether the beam is damped/deconvolved in the signal, and whether it's marginalised
+###   over as a nuisance parameter (with a prior). Results are cached to disk but always
+###   recomputed here so the script doesn't silently depend on stale data files.
+data_dir = '/Users/sadmin/Documents/MeerFish/SpringerAwardPaper/data'
+combos = [(False,False), (True,False), (True,True)] # (dampsignal,beamnuis)
+pars_by_combo = {}
+for dampsignal,beamnuis in combos:
+    theta_ids = theta_ids_master if beamnuis==True else theta_ids_master[:-1]
+    theta = model.get_param_vals(theta_ids,z,cosmopars)
+    pars = np.zeros((len(ells),len(theta_FWHMs),len(theta)))
+    for l in range(len(ells)):
+        if l==0: continue # no constraints possible from monopole
+        for i in range(len(theta_FWHMs)):
+            print(dampsignal,beamnuis,l,i)
+            surveypars_i = z,V_bin1,V_bin2,V_binX,theta_FWHMs[i],theta_FWHM2,sigma_z1,sigma_z2,P_N,1/nbar,k_fg,dpix,dnu,cell_xy,cell_z,kcuts
+            F = fisher.Matrix_ell(theta_ids,k,Pmod,cosmopars,surveypars_i,nuispars,ells[:(l+1)],tracer=tracer,dampsignal_=dampsignal)
 
-        C = fisher.FisherInverse(F)
-        for p in range(len(theta)):
-            pars[l,i,p] = 100*np.sqrt(C[p,p])/theta[p]
-#np.save('/Users/user/Documents/MeerFish/SpringerAwardPaper/data/inceasing_beam_dampsignal=%s_beamnuis=%s'%(dampsignal,beamnuis),pars)
-'''
+            if beamnuis==True: # apply beam prior:
+                priors = [None,None,None,None,1]
+                fisher.apply_priors(F,priors,params=[b1,f,a_perp,a_para,theta_FWHMs[i]])
+
+            C = fisher.FisherInverse(F)
+            for p in range(len(theta)):
+                pars[l,i,p] = 100*np.sqrt(C[p,p])/theta[p]
+    np.save('%s/inceasing_beam_dampsignal=%s_beamnuis=%s'%(data_dir,dampsignal,beamnuis),pars)
+    pars_by_combo[(dampsignal,beamnuis)] = pars
+
 ls = ['-','--','-']
 colors = ['black','tab:blue','tab:orange','tab:green','tab:purple']
+theta_ids = theta_ids_master[:-1]
+theta = model.get_param_vals(theta_ids,z,cosmopars)
 theta_ids[0] = r'$b_{\rm HI}$'
-'''
-##### single plot for quick checks:
-for l in range(len(ells)):
-    if l==0: continue # no constraints possible from monopole
-    for p in range(len(theta)):
-        if theta_ids[p]==r'$b_{\rm HI}$': continue # skip b_HI
-        if theta_ids[p]==r'$\delta_{\rm b}$': continue # skip beam nuisance params
-        if l==2: plt.plot(theta_FWHMs,pars[l,:,p],label=theta_ids[p],ls=ls[l],color=colors[p])
-        else: plt.plot(theta_FWHMs,pars[l,:,p],ls=ls[l],color=colors[p])
-plt.show()
-exit()
-'''
 
 plt.figure(figsize=(16,8))
 for i in range(3):
-    if i==0: dampsignal,beamnuis = False,False
-    if i==1: dampsignal,beamnuis = True,False
-    if i==2: dampsignal,beamnuis = True,True
-    pars = np.load('/Users/user/Documents/MeerFish/SpringerAwardPaper/data/inceasing_beam_dampsignal=%s_beamnuis=%s.npy'%(dampsignal,beamnuis))
+    dampsignal,beamnuis = combos[i]
+    pars = pars_by_combo[(dampsignal,beamnuis)]
 
     plt.subplot(131+i)
     plt.grid()
@@ -166,6 +140,5 @@ for i in range(3):
     if dampsignal==True and beamnuis==False: plt.title('Fixed beam in signal',fontsize=20)
     if dampsignal==True and beamnuis==True : plt.title('Marginalised beam in signal (with prior)',fontsize=20)
 plt.subplots_adjust(wspace=0)
-#plt.savefig('/Users/user/Documents/MeerFish/SpringerAwardPaper/plots/increasingbeam_dampsignal=%s_beamnuis=%s.pdf'%(dampsignal,beamnuis))
-plt.savefig('/Users/user/Documents/MeerFish/SpringerAwardPaper/plots/increasingbeam.pdf')
+plt.savefig('/Users/sadmin/Documents/MeerFish/SpringerAwardPaper/plots/increasingbeam.pdf')
 plt.show()

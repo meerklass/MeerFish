@@ -82,7 +82,7 @@ def dPell_dtheta_stencil(k,ell,theta_id,tracer):
         Pk = model.P_ell(ell,k,Pmod,cosmopars,surveypars,nuispars,tracer) # ordinary multipole with wiggles
         Pmod_smooth = cosmo.smoothPmod(Pmod)
         Pk_smooth = model.P_ell(ell,k,Pmod_smooth,cosmopars,surveypars,nuispars,tracer) # smooth multipole no wiggles
-        f_BAO = (Pk - Pk_smooth) / Pk_smooth
+        f_BAO = np.divide(Pk - Pk_smooth, Pk_smooth, out=np.zeros_like(Pk), where=Pk_smooth!=0) # zero for fully cut k-bins
 
         '''
         ## Numerical derivative:
@@ -103,7 +103,7 @@ def Matrix_ell(theta_ids,k,Pmod_,cosmopars_,surveypars_,nuispars_,ells,tracer,da
     global amp1,amp2,b1,b2,bphi1,bphi2,f,a_perp,a_para,A_BAO,f_NL,beta1,beta2,sigma_v1,sigma_v2
 
     amp1,amp2,b1,b2,bphi1,bphi2,f,a_perp,a_para,A_BAO,f_NL,beta1,beta2,sigma_v1,sigma_v2 = cosmopars
-    z,V_bin1,V_bin2,V_binX,theta_FWHM1,theta_FWHM2,sigma_z1,sigma_z2,P_N1,P_N2,k_fg,dpix,dnu,kcuts = surveypars
+    z,V_bin1,V_bin2,V_binX,theta_FWHM1,theta_FWHM2,sigma_z1,sigma_z2,P_N1,P_N2,k_fg,dpix,dnu,cell_xy,cell_z,kcuts = surveypars
     if tracer=='1': V_bin = V_bin1
     if tracer=='2': V_bin = V_bin2
     if tracer=='X' or tracer=='MT': V_bin = V_binX
@@ -160,6 +160,9 @@ def Cov_ell(ells,k,Pmod,cosmopars,surveypars,nuispars,tau,Bernal=False):
     mu = np.linspace(-1,1,1000)
     kgrid,mugrid = np.meshgrid(k,mu)
     ntau = len(tau)
+    kcuts = surveypars[-1]
+    kmask = model.apply_kcuts(kgrid,mugrid,kcuts) # same mask and normalisation as applied to the multipoles
+    f_cut,fullcut = model.kcut_frac(k,kcuts)
     C = np.zeros((ntau*nell*nk,ntau*nell*nk))
     for t0 in range(ntau):
         for t1 in range(ntau):
@@ -180,7 +183,8 @@ def Cov_ell(ells,k,Pmod,cosmopars,surveypars,nuispars,tau,Bernal=False):
 
                     # Calculating k's along diagonal of each multipole permutation in C
                     #  - first compute 1D diagonal array "C_diag" to place into broader C matrix:
-                    C_diag = scipy.integrate.simpson(integrand, x=mu, axis=0) # integrate over mu axis (axis=0)
+                    C_diag = scipy.integrate.simpson(integrand * kmask, x=mu, axis=0) / f_cut**2 # integrate over mu axis (axis=0)
+                    C_diag[fullcut] = 1 if (t0==t1 and i==j) else 0 # fully cut k-bins: unit diagonal keeps C invertible (derivatives there are zero)
                     C_sub[i*nk:i*nk+nk,j*nk:j*nk+nk] = np.identity(nk) * C_diag # bed 1D array along diagonal of multipole permutation in C
             C[ t0*nell*nk:(t0+1)*nell*nk, t1*nell*nk:(t1+1)*nell*nk ] = C_sub
     return C
@@ -195,7 +199,7 @@ def Matrix_2D(theta_ids,k,Pmod_,cosmopars_,surveypars_,tracer='HI',dampsignal_=T
 
     #global V_bin
     amp1,amp2,b1,b2,bphi1,bphi2,f,a_perp,a_para,A_BAO,f_NL,beta1,beta2,sigma_v1,sigma_v2 = cosmopars
-    z,V_bin1,V_bin2, V_binX, theta_FWHM1,theta_FWHM2,sigma_z1,sigma_z2,P_N1,P_N2,k_fg,dpix,dnu,kcuts = surveypars
+    z,V_bin1,V_bin2, V_binX, theta_FWHM1,theta_FWHM2,sigma_z1,sigma_z2,P_N1,P_N2,k_fg,dpix,dnu,cell_xy,cell_z,kcuts = surveypars
     if tracer=='1': V_bin = V_bin1
     if tracer=='2': V_bin = V_bin2
     if tracer=='X' or tracer=='MT':V_bin = np.min([V_bin1,V_bin2])
@@ -436,7 +440,7 @@ def check_stencil_convergence(theta_id, ells, k, tracer, Pmod_, cosmopars_, surv
     Pmod=Pmod_; cosmopars=cosmopars_; surveypars=surveypars_
     global amp1,amp2,b1,b2,bphi1,bphi2,f,a_perp,a_para,A_BAO,f_NL,beta1,beta2,sigma_v1,sigma_v2
     amp1,amp2,b1,b2,bphi1,bphi2,f,a_perp,a_para,A_BAO,f_NL,beta1,beta2,sigma_v1,sigma_v2 = cosmopars
-    z,V_bin1,V_bin2,V_binX,theta_FWHM1,theta_FWHM2,sigma_z1,sigma_z2,P_N1,P_N2,k_fg,dpix,dnu,kcuts = surveypars
+    z,V_bin1,V_bin2,V_binX,theta_FWHM1,theta_FWHM2,sigma_z1,sigma_z2,P_N1,P_N2,k_fg,dpix,dnu,cell_xy,cell_z,kcuts = surveypars
     if tracer=='1': V_bin = V_bin1
     if tracer=='2': V_bin = V_bin2
     if tracer=='X' or tracer=='MT': V_bin = V_binX

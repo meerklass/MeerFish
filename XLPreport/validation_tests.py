@@ -45,9 +45,10 @@ zminzmax = [z-deltaz/2,z+deltaz/2] # use default
 z,zmin1,zmin2,zmax1,zmax2,A_sky1,A_sky2,V_bin1,V_bin2,V_binX,theta_FWHM1,theta_FWHM2,t_tot,N_dish,sigma_z1,sigma_z2,P_N,nbar = survey.params(Survey1=Survey1_arg,Survey2=Survey2_arg,zminzmax=zminzmax,A_sky1=A_sky,t_tot=t_obs,N_dish=N_dish,T_sys=model.Tsys(np.mean(zminzmax)))
 k_fg = 0 # explore this later
 dpix,dnu = None,None
+cell_xy,cell_z = 2,2 # Cartesian cell size / pixel (channel) size
 
 kcuts = None
-surveypars = z,V_bin1,V_bin2,V_binX,theta_FWHM1,theta_FWHM2,sigma_z1,sigma_z2,P_N,1/nbar,k_fg,dpix,dnu,kcuts
+surveypars = z,V_bin1,V_bin2,V_binX,theta_FWHM1,theta_FWHM2,sigma_z1,sigma_z2,P_N,1/nbar,k_fg,dpix,dnu,cell_xy,cell_z,kcuts
 
 cosmopars = cosmo.SetCosmology(z=z,return_cosmopars=True,ZesVersion=ZesVersion) # set initial default cosmology
 nuispars = 0,0,0 # ignore nuisance parameters throughout
@@ -79,4 +80,3 @@ F = fisher.Matrix_ell(theta_ids,k,Pmod,cosmopars,surveypars,nuispars,ells,tracer
 C = fisher.FisherInverse(F)
 BAO_SNR = 1/np.sqrt(C[-1][-1])
 print(BAO_SNR)
-

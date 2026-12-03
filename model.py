@@ -149,7 +149,7 @@ def apply_kcuts(k,mu,kcuts=None):
     '''Trim k and mu arrays according to kperp,kpara cuts'''
     #kcuts: [k_perp_min,k_para_min,k_perp_max,k_para_max]
     if kcuts is None: return 1 # no cuts
-    k_para,k_perp = k*mu,k*np.sqrt(1-mu**2)
+    k_para,k_perp = k*np.abs(mu),k*np.sqrt(1-mu**2) # |mu| so cuts apply symmetrically to both halves of mu range
     mask = np.ones_like(k, dtype=bool) # True when within kcuts boundaries
     if kcuts[0] is not None:
         mask &= (k_perp > kcuts[0])
@@ -161,11 +161,23 @@ def apply_kcuts(k,mu,kcuts=None):
         mask &= (k_para < kcuts[3])
     return mask
 
+def kcut_frac(k_1d,kcuts=None):
+    '''Fraction of the mu range retained by kcuts for each k: f(k) = 1/2 int mask dmu.
+    Returns f with zeros (fully cut k-bins) replaced by 1 to allow safe division, plus a boolean of fully cut bins.
+    Integrated with the same mu grid and simpson rule as the multipoles so normalisation is exact.'''
+    if kcuts is None: return np.ones(len(k_1d)),np.zeros(len(k_1d),dtype=bool)
+    mu_1d = np.linspace(-1,1,1000)
+    k_m,mu_m = np.meshgrid(k_1d,mu_1d)
+    f = 0.5 * scipy.integrate.simpson( apply_kcuts(k_m,mu_m,kcuts).astype(float) , x=mu_1d, axis=0)
+    cut = f<=0
+    f[cut] = 1
+    return f,cut
+
 def P(k,mu,Pmod,cosmopars,surveypars,nuispars,tracer,dampsignal=True):
     ''' 2D signal model for power spectrum '''
     ### dampsignal=True: will directly apply instrumental effects to signal (caution this can add non-cosmological information)
     amp1,amp2,b1,b2,bphi1,bphi2,f,a_perp,a_para,A,f_NL,beta1,beta2,sigma_v1,sigma_v2 = cosmopars
-    z,V_bin1,V_bin2,V_binX,theta_FWHM1,theta_FWHM2,sigma_z1,sigma_z2,P_N1,P_N2,k_fg,dpix,dnu,kcuts = surveypars
+    z,V_bin1,V_bin2,V_binX,theta_FWHM1,theta_FWHM2,sigma_z1,sigma_z2,P_N1,P_N2,k_fg,dpix,dnu,cell_xy,cell_z,kcuts = surveypars
     dbeam,dsys,dphotoz = nuispars
     D1,D2 = B_FoG(mu,k,z,sigma_v1),B_FoG(mu,k,z,sigma_v2) # FoG damping (physical, so applied regardless of dampsignal)
     if dampsignal==False: # don't apply instrumental damping to signal power
@@ -182,62 +194,62 @@ def P(k,mu,Pmod,cosmopars,surveypars,nuispars,tracer,dampsignal=True):
         if beta1!=-1 or beta2!=-1: # reparameterise with beta=f/b parameters
             # can't do f_NL in this case so these params ignored
             if tracer=='1': return D1**2 * amp1**2 * (1 + beta1*mu**2)**2 * Pmod(k) \
-                * B_beam(mu,k,z,theta_FWHM1+dbeam)**2 * B_zerr(mu,k,sigma_z1,z)**2 * B_fg(mu,k,k_fg) * B_grid(mu,k,z,cosmopars,dpix,dnu)**2 + dsys
+                * B_beam(mu,k,z,theta_FWHM1+dbeam)**2 * B_zerr(mu,k,sigma_z1,z)**2 * B_fg(mu,k,k_fg) * B_grid(mu,k,z,cosmopars,dpix,dnu,cell_xy,cell_z)**2 + dsys
             if tracer=='2': return D2**2 * amp2**2 * (1 + beta2*mu**2)**2 * Pmod(k) \
-                * B_beam(mu,k,z,theta_FWHM2)**2 * B_zerr(mu,k,sigma_z2+dphotoz,z)**2 * B_grid(mu,k,z,cosmopars,dpix,dnu,novox=True)**2
+                * B_beam(mu,k,z,theta_FWHM2)**2 * B_zerr(mu,k,sigma_z2+dphotoz,z)**2 * B_grid(mu,k,z,cosmopars,dpix,dnu,cell_xy,cell_z,novox=True)**2
             if tracer=='X': return D1*D2 * amp1*amp2 * (1 + beta1*mu**2)*(1 + beta2*mu**2) * Pmod(k) \
-                * B_beam(mu,k,z,theta_FWHM1+dbeam) * B_zerr(mu,k,sigma_z1,z) * B_beam(mu,k,z,theta_FWHM2) * B_zerr(mu,k,sigma_z2+dphotoz,z) * B_fg(mu,k,k_fg) * B_grid(mu,k,z,cosmopars,dpix,dnu) * B_grid(mu,k,z,cosmopars,dpix,dnu,novox=True)
+                * B_beam(mu,k,z,theta_FWHM1+dbeam) * B_zerr(mu,k,sigma_z1,z) * B_beam(mu,k,z,theta_FWHM2) * B_zerr(mu,k,sigma_z2+dphotoz,z) * B_fg(mu,k,k_fg) * B_grid(mu,k,z,cosmopars,dpix,dnu,cell_xy,cell_z) * B_grid(mu,k,z,cosmopars,dpix,dnu,cell_xy,cell_z,novox=True)
         else: # standard model with b and f separated
             if tracer=='1': return D1**2 * amp1**2 * (b1 + f*mu**2 + bphi1*f_NL*cosmo.M(k,z)**(-1))**2 * Pmod(k) \
-                * B_beam(mu,k,z,theta_FWHM1+dbeam)**2 * B_zerr(mu,k,sigma_z1,z)**2 * B_fg(mu,k,k_fg) * B_grid(mu,k,z,cosmopars,dpix,dnu)**2 + dsys
+                * B_beam(mu,k,z,theta_FWHM1+dbeam)**2 * B_zerr(mu,k,sigma_z1,z)**2 * B_fg(mu,k,k_fg) * B_grid(mu,k,z,cosmopars,dpix,dnu,cell_xy,cell_z)**2 + dsys
             if tracer=='2': return D2**2 * amp2**2 * (b2 + f*mu**2 + bphi2*f_NL*cosmo.M(k,z)**(-1))**2 * Pmod(k) \
-                * B_beam(mu,k,z,theta_FWHM2)**2 * B_zerr(mu,k,sigma_z2+dphotoz,z)**2 * B_grid(mu,k,z,cosmopars,dpix,dnu,novox=True)**2
+                * B_beam(mu,k,z,theta_FWHM2)**2 * B_zerr(mu,k,sigma_z2+dphotoz,z)**2 * B_grid(mu,k,z,cosmopars,dpix,dnu,cell_xy,cell_z,novox=True)**2
             if tracer=='X': return D1*D2 * amp1*amp2 * (b1 + f*mu**2 + bphi1*f_NL*cosmo.M(k,z)**(-1))*(b2 + f*mu**2 + bphi2*f_NL*cosmo.M(k,z)**(-1)) * Pmod(k) \
-                * B_beam(mu,k,z,theta_FWHM1+dbeam) * B_zerr(mu,k,sigma_z1,z) * B_beam(mu,k,z,theta_FWHM2) * B_zerr(mu,k,sigma_z2+dphotoz,z) * B_fg(mu,k,k_fg) * B_grid(mu,k,z,cosmopars,dpix,dnu) * B_grid(mu,k,z,cosmopars,dpix,dnu,novox=True)
+                * B_beam(mu,k,z,theta_FWHM1+dbeam) * B_zerr(mu,k,sigma_z1,z) * B_beam(mu,k,z,theta_FWHM2) * B_zerr(mu,k,sigma_z2+dphotoz,z) * B_fg(mu,k,k_fg) * B_grid(mu,k,z,cosmopars,dpix,dnu,cell_xy,cell_z) * B_grid(mu,k,z,cosmopars,dpix,dnu,cell_xy,cell_z,novox=True)
 
 def P_ell(ell,k_1d,Pmod,cosmopars,surveypars,nuispars,tracer,dampsignal=True):
     ''' Integrate signal model over mu into multipole ell '''
     ### dampsignal=True: will directly apply instrumental effects to signal (caution this can add non-cosmological information)
-    z,V_bin1,V_bin2,V_binX,theta_FWHM1,theta_FWHM2,sigma_z1,sigma_z2,P_N1,P_N2,k_fg,dpix,dnu,kcuts = surveypars
+    z,V_bin1,V_bin2,V_binX,theta_FWHM1,theta_FWHM2,sigma_z1,sigma_z2,P_N1,P_N2,k_fg,dpix,dnu,cell_xy,cell_z,kcuts = surveypars
     mu_1d = np.linspace(-1,1,1000)
     k_m,mu_m = np.meshgrid(k_1d,mu_1d)
     amp1,amp2,b1,b2,bphi1,bphi2,f,a_perp,a_para,A,f_NL,beta1,beta2,sigma_v1,sigma_v2 = cosmopars
     k_t,mu_t = APpars(k_m,mu_m,a_perp,a_para)
     alpha_v = 1/a_para*1/a_perp**2 # alpha factor to correct for the modification of the volume
     integrand = P(k_t,mu_t,Pmod,cosmopars,surveypars,nuispars,tracer,dampsignal) * Leg(ell)(mu_m) * apply_kcuts(k_m,mu_m,kcuts)
-    result = alpha_v * (2*ell + 1)/2 * scipy.integrate.simpson( integrand , x=mu_1d, axis=0) # integrate over mu axis (axis=0)
-    return result[result!=0] # ensure no zero contributions after kcuts
+    f_cut,_ = kcut_frac(k_1d,kcuts) # renormalise by retained mu fraction (fully cut k-bins return zero)
+    return alpha_v * (2*ell + 1)/2 * scipy.integrate.simpson( integrand , x=mu_1d, axis=0) / f_cut # integrate over mu axis (axis=0)
 
 def P_obs(k,mu,Pmod,cosmopars,surveypars,nuispars,tracer,dampsignal=True):
     ### dampsignal=True: will not apply instrumental effects to noise since it remains in signal
     ''' 2D observational power spectrum with noise components'''    
-    z,V_bin1,V_bin2,V_binX,theta_FWHM1,theta_FWHM2,sigma_z1,sigma_z2,P_N1,P_N2,k_fg,dpix,dnu,kcuts = surveypars
+    z,V_bin1,V_bin2,V_binX,theta_FWHM1,theta_FWHM2,sigma_z1,sigma_z2,P_N1,P_N2,k_fg,dpix,dnu,cell_xy,cell_z,kcuts = surveypars
     dbeam,dsys,dphotoz = nuispars
     if dampsignal==False: # damp noise terms to inflate errors
         if tracer=='1': return P(k,mu,Pmod,cosmopars,surveypars,nuispars,tracer,dampsignal) + (P_N1 + dsys) \
-            / (B_beam(mu,k,z,theta_FWHM1+dbeam)**2 * B_zerr(mu,k,sigma_z1,z)**2 * B_fg(mu,k,k_fg)) * B_grid(mu,k,z,cosmopars,dpix,dnu)**2
-        if tracer=='2': return P(k,mu,Pmod,cosmopars,surveypars,nuispars,tracer,dampsignal) + (P_N2 + dsys) \
-            / (B_beam(mu,k,z,theta_FWHM2)**2 * B_zerr(mu,k,sigma_z2+dphotoz,z)**2) * B_grid(mu,k,z,cosmopars,dpix,dnu,novox=True)**2
+            / (B_beam(mu,k,z,theta_FWHM1+dbeam)**2 * B_zerr(mu,k,sigma_z1,z)**2 * B_fg(mu,k,k_fg)) * B_grid(mu,k,z,cosmopars,dpix,dnu,cell_xy,cell_z)**2
+        if tracer=='2': return P(k,mu,Pmod,cosmopars,surveypars,nuispars,tracer,dampsignal) + P_N2 \
+            / (B_beam(mu,k,z,theta_FWHM2)**2 * B_zerr(mu,k,sigma_z2+dphotoz,z)**2) * B_grid(mu,k,z,cosmopars,dpix,dnu,cell_xy,cell_z,novox=True)**2
         if tracer=='X': return P(k,mu,Pmod,cosmopars,surveypars,nuispars,tracer,dampsignal)
     if dampsignal==True: # don't apply damping to noise to inflate errors (signal damped instead)
-        if tracer=='1': return P(k,mu,Pmod,cosmopars,surveypars,nuispars,tracer,dampsignal) + (P_N1 + dsys) * B_grid(mu,k,z,cosmopars,dpix,dnu,novox=True)**2
-        if tracer=='2': return P(k,mu,Pmod,cosmopars,surveypars,nuispars,tracer,dampsignal) + (P_N2 + dsys)
+        if tracer=='1': return P(k,mu,Pmod,cosmopars,surveypars,nuispars,tracer,dampsignal) + (P_N1 + dsys) * B_grid(mu,k,z,cosmopars,dpix,dnu,cell_xy,cell_z,novox=True)**2
+        if tracer=='2': return P(k,mu,Pmod,cosmopars,surveypars,nuispars,tracer,dampsignal) + P_N2
         if tracer=='X': return P(k,mu,Pmod,cosmopars,surveypars,nuispars,tracer,dampsignal)
 
 def P_ell_obs(ell,k,Pmod,cosmopars,surveypars,nuispars,tracer,dampsignal=True):
     ''' Integrate observation model over mu into multipole ell '''
     ### dampsignal=True: will not apply instrumental effects to noise since it remains in signal
-    z,V_bin1,V_bin2,V_binX,theta_FWHM1,theta_FWHM2,sigma_z1,sigma_z2,P_N1,P_N2,k_fg,dpix,dnu,kcuts = surveypars
+    z,V_bin1,V_bin2,V_binX,theta_FWHM1,theta_FWHM2,sigma_z1,sigma_z2,P_N1,P_N2,k_fg,dpix,dnu,cell_xy,cell_z,kcuts = surveypars
     mu = np.linspace(-1,1,1000)
     kgrid,mugrid = np.meshgrid(k,mu)
     integrand = P_obs(kgrid,mugrid,Pmod,cosmopars,surveypars,nuispars,tracer,dampsignal) * Leg(ell)(mugrid) * apply_kcuts(kgrid,mugrid,kcuts)
-    result = (2*ell + 1)/2 * scipy.integrate.simpson( integrand , x=mu, axis=0) # integrate over mu axis (axis=0)
-    return result[result!=0] # ensure no zero contributions after kcuts
+    f_cut,_ = kcut_frac(k,kcuts) # renormalise by retained mu fraction (fully cut k-bins return zero)
+    return (2*ell + 1)/2 * scipy.integrate.simpson( integrand , x=mu, axis=0) / f_cut # integrate over mu axis (axis=0)
 
 def sigma_error(k,mu,Pmod,cosmopars,surveypars,nuispars,tracer,dampsignal=True):
     ### dampsignal=True: will not contain instrumental effects in noise (thus errors) since it remains in signal
     P_obs_ = P_obs(k,mu,Pmod,cosmopars,surveypars,nuispars,tracer,dampsignal)
-    z,V_bin1,V_bin2,V_binX,theta_FWHM1,theta_FWHM2,sigma_z1,sigma_z2,P_N1,P_N2,k_fg,dpix,dnu,kcuts = surveypars
+    z,V_bin1,V_bin2,V_binX,theta_FWHM1,theta_FWHM2,sigma_z1,sigma_z2,P_N1,P_N2,k_fg,dpix,dnu,cell_xy,cell_z,kcuts = surveypars
     if tracer=='1': return P_obs_/np.sqrt(Nmodes(k,V_bin1))
     if tracer=='2': return P_obs_/np.sqrt(Nmodes(k,V_bin2))
     if tracer=='X':
@@ -248,12 +260,12 @@ def sigma_error(k,mu,Pmod,cosmopars,surveypars,nuispars,tracer,dampsignal=True):
 def sigma_ell_error(ell,k_1d,Pmod,cosmopars,surveypars,nuispars,tracer,dampsignal=True):
     ''' Integrate error model over mu into multipole ell '''
     ### dampsignal=True: will not contain instrumental effects in noise (thus errors) since it remains in signal
-    z,V_bin1,V_bin2,V_binX,theta_FWHM1,theta_FWHM2,sigma_z1,sigma_z2,P_N1,P_N2,k_fg,dpix,dnu,kcuts = surveypars
+    z,V_bin1,V_bin2,V_binX,theta_FWHM1,theta_FWHM2,sigma_z1,sigma_z2,P_N1,P_N2,k_fg,dpix,dnu,cell_xy,cell_z,kcuts = surveypars
     mu_1d = np.linspace(-1,1,1000)
     k,mu = np.meshgrid(k_1d,mu_1d)
     integrand = sigma_error(k,mu,Pmod,cosmopars,surveypars,nuispars,tracer,dampsignal)**2 * Leg(ell)(mu)**2 * apply_kcuts(k,mu,kcuts)
-    result = np.sqrt( (2*ell + 1)**2/2 * scipy.integrate.simpson( integrand , x=mu_1d, axis=0) ) # integrate over mu axis (axis=0)
-    return result[result!=0] # ensure no zero contributions after kcuts
+    f_cut,_ = kcut_frac(k_1d,kcuts) # fewer retained modes inflate the variance by 1/f^2 (fully cut k-bins return zero)
+    return np.sqrt( (2*ell + 1)**2/2 * scipy.integrate.simpson( integrand , x=mu_1d, axis=0) / f_cut**2 ) # integrate over mu axis (axis=0)
 
 def Nmodes(k,V_bin):
     # Full mu-range effective count for each k-shell: 
@@ -296,11 +308,12 @@ def B_chan(mu,k,z,delta_nu=0):
     k_para[k_para==0] = 1e-30
     return np.sin(k_para*s_para/2) / (k_para*s_para/2)
 
-def B_grid(mu,k,z,cosmopars,dpix=None,dnu=None,novox=False):
+def B_grid(mu,k,z,cosmopars,dpix=None,dnu=None,cell_xy=2,cell_z=2,novox=False):
     '''Top-hat damping due to sampling into (RA,Dec,nu) sky voxels, then regridding into
-    larger Cartesian cells for Pk estimation. Assume Cartesian cells twice the size as sky voxels'''
+    larger Cartesian cells for Pk estimation. Cartesian cells are cell_xy (cell_z) times the pixel (channel) size'''
     # dpix = angle size [degrees] along one side (commonly 0.3 or 0.5 degrees for MeerKLASS maps)
     # dnu = frequency resolution [MHz]: 0.210MHz (~0.133MHz) for MeerKAT L-band (UHF-band)
+    # cell_xy, cell_z = Cartesian cell size in units of pixel/channel size (default 2). None = no gridding window
     # novox: set True if computing damping for galaxies or noise, in which case no voxelisation term is included (just gridding)
     # ----------------
     # Pixelisation:
@@ -319,14 +332,14 @@ def B_grid(mu,k,z,cosmopars,dpix=None,dnu=None,novox=False):
         q = k_para*s_chan/2
         B_chan = np.divide(np.sin(q),q,out=np.ones_like(q),where=q!=0.)
     # Gridding (apply additional step of discretiasation due to gridding):
-    if dpix is None: B_xy = 1
+    if dpix is None or cell_xy is None: B_xy = 1
     else:
-        s_xy = s_pix*2 # cells twice the size of pixels for good sampling
+        s_xy = s_pix*cell_xy
         q = k_perp*s_xy/2
         B_xy = np.divide(np.sin(q),q,out=np.ones_like(q),where=q!=0.)
-    if dnu is None: B_z = 1
+    if dnu is None or cell_z is None: B_z = 1
     else:
-        s_z = s_chan*2 # cells twice the size of channels for good sampling
+        s_z = s_chan*cell_z
         q = k_para*s_z/2
         B_z = np.divide(np.sin(q),q,out=np.ones_like(q),where=q!=0.)
     if novox==True: return B_xy * B_z # no pixelisation for galaxies (sampled straight to grid)

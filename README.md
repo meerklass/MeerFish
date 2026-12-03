@@ -15,7 +15,11 @@ We then recommend going through the notebook in
 ``demo/getting_started.ipynb``
 
 
-Please refer to the notes in [https://github.com/meerklass/MeerFish/blob/main/demo/MeerFish_notes.pdf] for some detailed formalism covering these codes. The authors will try to keep these up to date and aligned with the code. Also see Appendix A of https://arxiv.org/abs/2510.27549.
+The full formalism behind the code is written up in the **[MeerFish notes (PDF)](demo/MeerFish_notes.pdf)**. These are kept up to date and aligned with the code.
+
+<p align="center">
+  <a href="demo/MeerFish_notes.pdf"><img src="demo/plots/notes_preview.png" alt="Preview of the MeerFish notes" width="90%"></a>
+</p>
 
 ## Code developers:
 
